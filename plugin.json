@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "context-anchor",
+  "displayName": "Context Anchor",
+  "version": "1.0.0",
+  "description": "Let the running agent actively select, pin, and organize critical context across Antigravity context compression with automatic post-compaction recovery.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Over9rowth",
+    "url": "https://github.com/Over9rowth"
+  },
+  "homepage": "https://github.com/Over9rowth/context-anchor",
+  "repository": "https://github.com/Over9rowth/context-anchor",
+  "suggestedPrompts": [
+    "Review our conversation and pin the most important context before compression",
+    "List all currently pinned context anchors for this session and workspace",
+    "Consolidate and clean up our pinned context anchors"
+  ],
+  "license": "MIT",
+  "keywords": [
+    "context",
+    "compression",
+    "compaction",
+    "memory",
+    "anchors",
+    "mcp"
+  ]
+}

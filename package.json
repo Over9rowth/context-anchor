@@ -1,0 +1,27 @@
+{
+  "name": "context-anchor",
+  "version": "1.0.0",
+  "description": "Antigravity plugin that lets the running agent actively select, organize, and preserve critical context across context compression.",
+  "type": "module",
+  "author": "Over9rowth",
+  "homepage": "https://github.com/Over9rowth/context-anchor#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Over9rowth/context-anchor.git"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test ./scripts/test.mjs"
+  },
+  "keywords": [
+    "antigravity",
+    "antigravity-plugin",
+    "mcp",
+    "context-compression",
+    "context-management",
+    "ai-agent"
+  ]
+}
