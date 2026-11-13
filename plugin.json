@@ -23,6 +23,7 @@
     "compaction",
     "memory",
     "anchors",
-    "mcp"
+    "mcp",
+    "suiren-plan"
   ]
 }

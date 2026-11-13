@@ -22,6 +22,7 @@
     "mcp",
     "context-compression",
     "context-management",
-    "ai-agent"
+    "ai-agent",
+    "suiren-plan"
   ]
 }

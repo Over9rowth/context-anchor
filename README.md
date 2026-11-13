@@ -9,6 +9,19 @@
 </p>
 
 <p align="center">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+  <a href="./package.json"><img src="https://img.shields.io/badge/Zero%20Dependencies-Node.js%20Stdlib-yellow.svg" alt="Zero Dependencies" /></a>
+  <a href="https://github.com/Over9rowth"><img src="https://img.shields.io/badge/Author-Over9rowth-purple.svg" alt="Author: Over9rowth" /></a>
+  <a href="https://github.com/Over9rowth"><img src="https://img.shields.io/badge/%E7%87%A7%E4%BA%BA%E8%AE%A1%E5%88%92-Suiren%20Plan-f59e0b.svg" alt="燧人计划" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Over9rowth">
+    <img src="./assets/suiren-badge.svg" alt="OVER9ROWTH · 燧人计划" width="420" />
+  </a>
+</p>
+
+<p align="center">
   English | <a href="./README.zh-CN.md">简体中文</a>
 </p>
 
