@@ -16,7 +16,7 @@ import {
 
 const SERVER_INFO = {
   name: 'context-anchor',
-  version: '1.0.0',
+  version: '1.1.0',
 };
 
 export const TOOLS = [

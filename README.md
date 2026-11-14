@@ -77,7 +77,7 @@ flowchart LR
 - **`SessionStart`**: Registers the active `conversationId`, injects `session_id`, and restores any `workspace`-scoped anchors.
 - **`PreInvocation`**: Reads only the last 128 KB of `transcript.jsonl`:
   - Sends a non-spammy reminder when prompt tokens cross `80k` (and every `+40k` thereafter).
-  - Detects compaction when prompt tokens drop by `>= 35%` (and `>= 10k` tokens), step count resets, or a compaction step appears—then automatically injects preserved anchors ordered by priority within a configurable character budget.
+  - Detects compaction when a compaction/checkpoint step appears, step count resets, or prompt tokens drop by `>= 35%` (and `>= 10k` tokens)—ignoring stale pre-compaction `PLANNER_RESPONSE` token telemetry so a `CHECKPOINT` never double-triggers recovery—and injects preserved anchors ordered by priority along with a post-compaction core context recap instruction.
 - **`Stop`**: Updates session metadata cleanly without blocking turn completion.
 
 ### 3. CLI Fallback (`scripts/cli.mjs`)
@@ -121,8 +121,11 @@ Copy or clone this repository into your global Antigravity plugins folder:
 
 ## Usage
 
-- **Automatic mode:** Just work normally. The always-on rule (`rules/AGENTS.md`) and `PreInvocation` hook nudge the agent to curate critical context as sessions grow and restore it after compression.
-- **Explicit slash command:** Type `/context-anchor` in chat at any time to make the agent audit the conversation, prune stale items, and consolidate anchors.
+- **Automatic mode:** Just work normally. The always-on rule (`rules/AGENTS.md`) and `PreInvocation` hook nudge the agent to curate critical context as sessions grow, restore it once after compression, and automatically recap the restored core context at the start of the post-compaction reply.
+- **Recommended `/context-anchor` -> `/compact` flow:**
+  1. Type `/context-anchor` to have the agent audit, deduplicate, and save key context anchors, then prompt you with a `/compact` handoff.
+  2. Type `/compact` in chat to compact the conversation window *(Antigravity restricts slash commands to direct user input, so plugins/agents cannot run `/compact` automatically)*.
+  3. Send any short follow-up (e.g., `继续` / `continue`)—`context-anchor` injects your curated anchors and instructs the agent to briefly recap the restored core context before resuming work.
 - **Natural language:** Ask the agent directly, e.g., *"Pin our current architecture decisions and modified files with `pin_context`."*
 
 ---
@@ -135,6 +138,7 @@ Copy or clone this repository into your global Antigravity plugins folder:
 | `CONTEXT_ANCHOR_NUDGE_INTERVAL_TOKENS` | `40000` | Additional token growth required before another nudge fires. |
 | `CONTEXT_ANCHOR_DROP_RATIO` | `0.65` | Ratio threshold (`current <= previous * ratio`) used to detect token drop compaction. |
 | `CONTEXT_ANCHOR_MAX_INJECT_CHARS` | `14000` | Maximum character budget for auto-injected anchor recovery blocks. |
+| `CONTEXT_ANCHOR_POST_COMPACT_RECAP` | `true` | Instructs the agent to briefly recap restored core anchors in its first reply after compaction recovery (`false`/`0` disables). |
 | `CONTEXT_ANCHOR_DATA_DIR` | `$PLUGIN_DATA` or `~/.gemini/antigravity/plugin-data/context-anchor` | Override where session and workspace anchor JSON files are stored. |
 
 ---

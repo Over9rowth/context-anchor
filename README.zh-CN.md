@@ -77,7 +77,7 @@ flowchart LR
 - **`SessionStart`**：注册活跃会话 `conversationId`、注入 `session_id`，并在存在工作区级锚点时立即恢复。
 - **`PreInvocation`**：仅读取 `transcript.jsonl` 末尾 128 KB（大历史下依然毫秒级响应）：
   - 当 prompt tokens 达到 `80k`（及之后每增长 `40k`）时注入提醒，促成压缩前主动选材。
-  - 当检测到 prompt tokens 骤降 `>= 35%`（且降幅 `>= 10k`）、步骤数回退或出现压缩步骤时，按 `critical -> high -> normal` 优先级与字符预算自动回注。
+  - 当检测到压缩/`CHECKPOINT` 步骤、步骤数回退或 prompt tokens 骤降 `>= 35%`（且降幅 `>= 10k`）时，自动忽略压缩前旧 `PLANNER_RESPONSE` 的残留 token 读数以避免 `CHECKPOINT` 后二次误触发，并按 `critical -> high -> normal` 优先级与字符预算注入锚点及「压缩后先回顾核心上下文」指令。
 - **`Stop`**：记录会话更新时间，不阻塞正常结束。
 
 ### 3. CLI 兜底脚本（`scripts/cli.mjs`）
@@ -118,8 +118,11 @@ agy plugin install https://github.com/Over9rowth/context-anchor
 
 ## 使用方法
 
-- **自动模式**：正常对话即可。常驻规则 `rules/AGENTS.md` 与 `PreInvocation` 钩子会引导 AI 主动保存重要信息并在压缩后自动恢复。
-- **斜杠命令**：随时在输入框输入 `/context-anchor`，让 AI 立即整理并精炼当前对话的关键上下文。
+- **自动模式**：正常对话即可。常驻规则 `rules/AGENTS.md` 与 `PreInvocation` 钩子会引导 AI 主动保存重要信息，在压缩后自动无损恢复并在恢复后的首条回复中简要回顾核心上下文。
+- **推荐的 `/context-anchor` -> `/compact` 联动流程**：
+  1. 在输入框执行 `/context-anchor`，让 AI 整理、去重并保存关键上下文锚点，并在收尾时提示你触发 `/compact`。
+  2. 在聊天框输入 `/compact` 完成窗口压缩*（说明：Antigravity 安全边界限定斜杠命令只能由用户在聊天框触发，插件或智能体无法代为自动执行 `/compact`）*。
+  3. 压缩完成后发送任意简短指令（如 `继续` 或 `回顾上下文`），`context-anchor` 会自动注入核心锚点并引导 AI 先回顾确认核心上下文再继续工作。
 - **自然语言指令**：直接告诉 AI，例如：*“用 `pin_context` 把目前的关键约束、改过的文件和下一步计划保存下来。”*
 
 ---
@@ -132,6 +135,7 @@ agy plugin install https://github.com/Over9rowth/context-anchor
 | `CONTEXT_ANCHOR_NUDGE_INTERVAL_TOKENS` | `40000` | 每次提醒后，再次提醒所需的 token 增量间隔。 |
 | `CONTEXT_ANCHOR_DROP_RATIO` | `0.65` | 判定上下文压缩的比例阈值（`当前 <= 之前 * 比例`）。 |
 | `CONTEXT_ANCHOR_MAX_INJECT_CHARS` | `14000` | 压缩恢复时自动注入文本的最大字符预算。 |
+| `CONTEXT_ANCHOR_POST_COMPACT_RECAP` | `true` | 检测到压缩恢复时，是否在注入提示中要求 AI 在首条回复开头简要回顾核心上下文（设为 `false` 或 `0` 关闭）。 |
 | `CONTEXT_ANCHOR_DATA_DIR` | `$PLUGIN_DATA` 或 `~/.gemini/antigravity/plugin-data/context-anchor` | 自定义锚点 JSON 存储目录。 |
 
 ---

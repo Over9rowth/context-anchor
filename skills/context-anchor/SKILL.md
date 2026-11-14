@@ -27,5 +27,9 @@ Use this workflow when the user asks to preserve, inspect, consolidate, or resto
    - Keep each anchor concise and factual—store conclusions and exact pointers, never raw file dumps or verbose logs.
    - Remove completed or superseded items with `unpin_context`.
    - Only use `scope: "workspace"` for long-lived project facts that should carry into future conversations in the same repo.
-4. **Report briefly to the user**:
+4. **Report & Prepare `/compact` Handoff**:
    Summarize what anchors were saved/updated/removed, their priorities, and the estimated token footprint.
+   - Invite the user to run `/compact` now if they want to compress the conversation (note briefly that Antigravity slash commands are user-triggered UI actions and cannot be executed automatically by agents or plugins).
+   - Let them know that once `/compact` completes, sending a short follow-up (such as `继续` or `回顾上下文`) will automatically restore the curated anchors and recap the core context.
+5. **Post-Compaction Core Context Recap**:
+   When the next turn after `/compact` starts with `[Context Anchor | Compaction #N Recovery]`, immediately provide a concise structured recap of the restored core anchors (constraints, key decisions, exact file pointers, and next steps) at the top of your reply before resuming work.

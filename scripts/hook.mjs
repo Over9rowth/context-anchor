@@ -18,10 +18,21 @@ function envNumber(name, fallback) {
   return Number.isFinite(val) && val > 0 ? val : fallback;
 }
 
+function envBool(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const normalized = String(raw).trim().toLowerCase();
+  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+  return fallback;
+}
+
 export function readTranscriptTail(transcriptPath, lastSeenStepIndex = -1) {
   const result = {
     latestTotalTokens: 0,
+    latestPlannerStepIndex: -1,
     latestStepIndex: -1,
+    latestCompactionStepIndex: -1,
     compactionStepSeen: false,
   };
   if (!transcriptPath) return result;
@@ -62,6 +73,9 @@ export function readTranscriptTail(transcriptPath, lastSeenStepIndex = -1) {
       if (stepIdx > lastSeenStepIndex && typeof entry.type === 'string') {
         if (/COMPACT|SUMMAR|COMPRESS|CHECKPOINT/i.test(entry.type)) {
           result.compactionStepSeen = true;
+          if (stepIdx > result.latestCompactionStepIndex) {
+            result.latestCompactionStepIndex = stepIdx;
+          }
         }
       }
 
@@ -71,6 +85,9 @@ export function readTranscriptTail(transcriptPath, lastSeenStepIndex = -1) {
         const total = inTok + cacheTok;
         if (total > 0) {
           result.latestTotalTokens = total;
+          if (stepIdx >= 0) {
+            result.latestPlannerStepIndex = stepIdx;
+          }
         }
       }
     }
@@ -123,6 +140,8 @@ export function processHookEvent(eventName, payload = {}) {
     maxTokensSeen: 0,
     lastStepCount: 0,
     lastSeenStepIndex: -1,
+    lastCompactionStepIndex: -1,
+    staleTokenStepIndex: -1,
     lastReminderAtTokens: 0,
     compactionCount: 0,
   });
@@ -161,9 +180,26 @@ export function processHookEvent(eventName, payload = {}) {
     const nudgeStartTokens = envNumber('CONTEXT_ANCHOR_NUDGE_START_TOKENS', 80000);
     const nudgeIntervalTokens = envNumber('CONTEXT_ANCHOR_NUDGE_INTERVAL_TOKENS', 40000);
     const dropRatio = Number(process.env.CONTEXT_ANCHOR_DROP_RATIO) || 0.65;
+    const postCompactRecap = envBool('CONTEXT_ANCHOR_POST_COMPACT_RECAP', true);
 
     const tail = readTranscriptTail(transcriptPath, state.lastSeenStepIndex);
-    const currentTokens = tail.latestTotalTokens;
+    if (tail.latestCompactionStepIndex > (state.lastCompactionStepIndex ?? -1)) {
+      state.lastCompactionStepIndex = tail.latestCompactionStepIndex;
+    }
+
+    const plannerTokensAreStale =
+      (typeof state.staleTokenStepIndex === 'number' &&
+        state.staleTokenStepIndex >= 0 &&
+        tail.latestPlannerStepIndex === state.staleTokenStepIndex) ||
+      ((state.lastCompactionStepIndex ?? -1) >= 0 &&
+        tail.latestPlannerStepIndex >= 0 &&
+        tail.latestPlannerStepIndex <= state.lastCompactionStepIndex);
+
+    const currentTokens = plannerTokensAreStale ? 0 : tail.latestTotalTokens;
+    if (!plannerTokensAreStale && currentTokens > 0) {
+      state.staleTokenStepIndex = -1;
+    }
+
     const initialNumSteps =
       typeof payload.initialNumSteps === 'number' ? payload.initialNumSteps : state.lastStepCount;
 
@@ -182,21 +218,46 @@ export function processHookEvent(eventName, payload = {}) {
     const injectSteps = [];
 
     if (compactionDetected) {
+      const prevLastTokens = Number(state.lastTokens || 0);
+      const tokenReadingUncompacted =
+        !compactionByTokenDrop &&
+        prevLastTokens >= 20000 &&
+        currentTokens > prevLastTokens * dropRatio;
+
+      if (tail.compactionStepSeen || tokenReadingUncompacted) {
+        if (tail.latestPlannerStepIndex >= 0 && tokenReadingUncompacted) {
+          state.staleTokenStepIndex = tail.latestPlannerStepIndex;
+        }
+        if (tokenReadingUncompacted || currentTokens === 0) {
+          // Wait for the first post-compaction PLANNER_RESPONSE before tracking token growth again.
+          state.lastTokens = 0;
+        }
+      }
+
       state.compactionCount = Number(state.compactionCount || 0) + 1;
       state.sessionStartInjected = true;
-      state.lastReminderAtTokens = currentTokens;
+      state.lastReminderAtTokens = tokenReadingUncompacted ? 0 : currentTokens;
 
       if (totalAnchors > 0) {
         const reason = compactionByTokenDrop
-          ? `prompt tokens dropped ${state.lastTokens} -> ${currentTokens}`
+          ? `prompt tokens dropped ${prevLastTokens} -> ${currentTokens}`
           : compactionByStepDrop
             ? `step count reset ${state.lastStepCount} -> ${initialNumSteps}`
             : 'compaction step detected';
+        const headerLines = [
+          `[Context Anchor | Compaction #${state.compactionCount} Recovery] (${reason}; session_id=${conversationId})`,
+        ];
+        if (postCompactRecap) {
+          headerLines.push(
+            'Post-compaction recap instruction: Briefly summarize the restored core context above (key constraints, decisions, exact file paths, active state, and next step) at the start of your reply to confirm continuity before proceeding.'
+          );
+        }
+        headerLines.push('The following agent-curated context anchors were preserved before compression:');
         const formatted = formatAnchorsForInjection({
           sessionAnchors: combined.sessionAnchors,
           workspaceAnchors: combined.workspaceAnchors,
           maxChars,
-          header: `[Context Anchor | Compaction #${state.compactionCount} Recovery] (${reason}; session_id=${conversationId})\nThe following agent-curated context anchors were preserved before compression:`,
+          header: headerLines.join('\n'),
         });
         injectSteps.push(makeSystemMessageStep(formatted.text));
       } else {
@@ -205,6 +266,10 @@ export function processHookEvent(eventName, payload = {}) {
             `[Context Anchor | Compaction #${state.compactionCount} Detected] Context was compressed (session_id=${conversationId}), and no anchors were pinned yet. Pin critical constraints and decisions with \`pin_context\` so future compactions preserve them.`
           )
         );
+      }
+
+      if (!tokenReadingUncompacted && currentTokens > 0) {
+        state.lastTokens = currentTokens;
       }
     } else if (!state.sessionStartInjected) {
       state.sessionStartInjected = true;
@@ -237,11 +302,13 @@ export function processHookEvent(eventName, payload = {}) {
       );
     }
 
-    if (currentTokens > 0) {
+    if (!compactionDetected && currentTokens > 0) {
       state.lastTokens = currentTokens;
       if (currentTokens > (state.maxTokensSeen || 0)) {
         state.maxTokensSeen = currentTokens;
       }
+    } else if (compactionDetected && currentTokens > (state.maxTokensSeen || 0)) {
+      state.maxTokensSeen = currentTokens;
     }
     if (initialNumSteps > 0) {
       state.lastStepCount = initialNumSteps;

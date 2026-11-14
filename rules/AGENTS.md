@@ -19,5 +19,7 @@ Call `pin_context` (or `replace_session_anchors` to consolidate) whenever:
 
 ## Post-Compression Recovery
 
-- Lifecycle hooks automatically re-inject your pinned anchors when a context drop is detected.
-- If you notice conversation history looks summarized or incomplete and anchors were not just injected, call `get_pinned_context` immediately before continuing.
+- Lifecycle hooks automatically re-inject your pinned anchors (`[Context Anchor | Compaction #N Recovery]`) when compaction occurs or context drops.
+- Immediately after `[Context Anchor | Compaction #N Recovery]` is injected, start your reply with a concise recap of the restored core context (key constraints, locked decisions, exact file/symbol pointers, and active next step) so the user can confirm continuity before continuing.
+- If you notice conversation history looks summarized or incomplete and anchors were not just injected, call `get_pinned_context` immediately and briefly confirm the core context before continuing.
+- Note on `/compact`: Antigravity does not allow agents or plugins to trigger UI slash commands automatically; after curating anchors via `/context-anchor`, prompt the user to run `/compact` when ready to compress.

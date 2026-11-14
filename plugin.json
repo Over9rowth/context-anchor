@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "context-anchor",
   "displayName": "Context Anchor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Let the running agent actively select, pin, and organize critical context across Antigravity context compression with automatic post-compaction recovery.",
   "logo": "assets/logo.svg",
   "author": {

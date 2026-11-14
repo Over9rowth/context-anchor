@@ -442,3 +442,158 @@ test('Budget capping keeps critical anchors first and reports omitted count', as
   assert.doesNotMatch(res.text, /Normal Note/);
   assert.match(res.text, /\+1 lower-priority anchor/);
 });
+
+test('CHECKPOINT compaction ignores stale pre-compaction tokens and includes recap directive by default', async () => {
+  const dataDir = makeTempDir('ca-ckpt-');
+  const wsDir = makeTempDir('ca-ckpt-ws-');
+  const transcriptFile = path.join(dataDir, 'transcript.jsonl');
+
+  const env = {
+    CONTEXT_ANCHOR_DATA_DIR: dataDir,
+    CONTEXT_ANCHOR_NUDGE_START_TOKENS: '80000',
+    CONTEXT_ANCHOR_NUDGE_INTERVAL_TOKENS: '40000',
+  };
+
+  try {
+    await runSubprocess(
+      path.join(__dirname, 'mcp-server.mjs'),
+      [],
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'pin_context',
+          arguments: {
+            session_id: 'conv-ckpt',
+            workspace_path: wsDir,
+            title: 'Core Rule',
+            content: 'Always preserve exact file paths.',
+            priority: 'critical',
+            category: 'constraint',
+          },
+        },
+      }) + '\n',
+      env
+    );
+
+    fs.writeFileSync(
+      transcriptFile,
+      JSON.stringify({
+        step_index: 10,
+        type: 'PLANNER_RESPONSE',
+        input_tokens: 3000,
+        cache_read_tokens: 240000,
+      }) + '\n'
+    );
+
+    const preCompact = await runSubprocess(
+      path.join(__dirname, 'hook.mjs'),
+      ['PreInvocation'],
+      JSON.stringify({
+        conversationId: 'conv-ckpt',
+        workspacePaths: [wsDir],
+        transcriptPath: transcriptFile,
+        initialNumSteps: 11,
+      }),
+      env
+    );
+    assert.equal(JSON.parse(preCompact.stdout).injectSteps.length, 1);
+
+    // Antigravity emits CHECKPOINT before any post-compaction PLANNER_RESPONSE exists
+    fs.appendFileSync(
+      transcriptFile,
+      JSON.stringify({
+        step_index: 12,
+        type: 'CHECKPOINT',
+        input_tokens: 2000,
+        cache_read_tokens: 243000,
+      }) + '\n'
+    );
+
+    const postCkpt1 = await runSubprocess(
+      path.join(__dirname, 'hook.mjs'),
+      ['PreInvocation'],
+      JSON.stringify({
+        conversationId: 'conv-ckpt',
+        workspacePaths: [wsDir],
+        transcriptPath: transcriptFile,
+        initialNumSteps: 13,
+      }),
+      env
+    );
+    const out1 = JSON.parse(postCkpt1.stdout);
+    assert.equal(out1.injectSteps.length, 1);
+    const msg1 = out1.injectSteps[0].systemMessage.systemMessage;
+    assert.match(msg1, /Compaction #1 Recovery/);
+    assert.match(msg1, /Post-compaction recap instruction:/);
+    assert.match(msg1, /Always preserve exact file paths\./);
+
+    // An intra-turn tool call before PLANNER_RESPONSE still sees step 10 in tail -> must NOT nudge ~243k or re-trigger
+    const intraTurn = await runSubprocess(
+      path.join(__dirname, 'hook.mjs'),
+      ['PreInvocation'],
+      JSON.stringify({
+        conversationId: 'conv-ckpt',
+        workspacePaths: [wsDir],
+        transcriptPath: transcriptFile,
+        initialNumSteps: 14,
+      }),
+      env
+    );
+    assert.deepEqual(JSON.parse(intraTurn.stdout), {});
+
+    // First post-compaction PLANNER_RESPONSE records low token count (23k)
+    fs.appendFileSync(
+      transcriptFile,
+      JSON.stringify({
+        step_index: 15,
+        type: 'PLANNER_RESPONSE',
+        input_tokens: 8000,
+        cache_read_tokens: 15000,
+      }) + '\n'
+    );
+
+    // Next turn must NOT treat 243k -> 23k as a second compaction!
+    const nextTurn = await runSubprocess(
+      path.join(__dirname, 'hook.mjs'),
+      ['PreInvocation'],
+      JSON.stringify({
+        conversationId: 'conv-ckpt',
+        workspacePaths: [wsDir],
+        transcriptPath: transcriptFile,
+        initialNumSteps: 16,
+      }),
+      env
+    );
+    assert.deepEqual(JSON.parse(nextTurn.stdout), {});
+
+    // Verify CONTEXT_ANCHOR_POST_COMPACT_RECAP=false disables recap directive on a real 2nd compaction
+    fs.appendFileSync(
+      transcriptFile,
+      JSON.stringify({
+        step_index: 18,
+        type: 'CHECKPOINT',
+      }) + '\n'
+    );
+    const secondCompaction = await runSubprocess(
+      path.join(__dirname, 'hook.mjs'),
+      ['PreInvocation'],
+      JSON.stringify({
+        conversationId: 'conv-ckpt',
+        workspacePaths: [wsDir],
+        transcriptPath: transcriptFile,
+        initialNumSteps: 19,
+      }),
+      { ...env, CONTEXT_ANCHOR_POST_COMPACT_RECAP: 'false' }
+    );
+    const out2 = JSON.parse(secondCompaction.stdout);
+    assert.equal(out2.injectSteps.length, 1);
+    const msg2 = out2.injectSteps[0].systemMessage.systemMessage;
+    assert.match(msg2, /Compaction #2 Recovery/);
+    assert.doesNotMatch(msg2, /Post-compaction recap instruction:/);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(wsDir, { recursive: true, force: true });
+  }
+});

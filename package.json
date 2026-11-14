@@ -1,6 +1,6 @@
 {
   "name": "context-anchor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Antigravity plugin that lets the running agent actively select, organize, and preserve critical context across context compression.",
   "type": "module",
   "author": "Over9rowth",
