@@ -196,6 +196,36 @@ test('MCP server stdio JSON-RPC workflow: initialize, pin, list, update, replace
   }
 });
 
+test('MCP server starts and responds to initialize when invoked via symlinked plugin path', async () => {
+  const tempRoot = makeTempDir('ca-symlink-');
+  const symlinkPluginDir = path.join(tempRoot, 'linked-plugin');
+  fs.symlinkSync(PLUGIN_ROOT, symlinkPluginDir, 'dir');
+
+  try {
+    const symlinkScript = path.join(symlinkPluginDir, 'scripts', 'mcp-server.mjs');
+    const res = await runSubprocess(
+      symlinkScript,
+      [],
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-03-26' },
+      }) + '\n',
+      { CONTEXT_ANCHOR_DATA_DIR: tempRoot }
+    );
+
+    assert.equal(res.code, 0, res.stderr);
+    assert.notEqual(res.stdout.trim(), '', 'Expected initialize JSON-RPC response, got EOF');
+    const parsed = JSON.parse(res.stdout.trim());
+    assert.equal(parsed.id, 1);
+    assert.equal(parsed.result.protocolVersion, '2025-03-26');
+    assert.equal(parsed.result.serverInfo.name, 'context-anchor');
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
 test('Hooks lifecycle: SessionStart, PreInvocation nudge, compaction detection & recovery, Stop', async () => {
   const dataDir = makeTempDir('ca-hook-');
   const wsDir = makeTempDir('ca-hook-ws-');
